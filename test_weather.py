@@ -5,7 +5,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from weather_analysis import clean_weather, save_sample
+from weather_analysis import (
+    classify_precipitation,
+    clean_weather,
+    save_sample,
+)
 
 
 def make_raw_data():
@@ -94,19 +98,26 @@ def test_missing_values_and_quality():
     )
     missing_row = clean.iloc[1]
 
-    # Temperature has a plausible value but a rejected quality flag.
     assert pd.isna(missing_row["temperature_c"])
     assert pd.isna(missing_row["wind_speed_mps"])
     assert pd.isna(missing_row["visibility_m"])
     assert pd.isna(missing_row["sea_level_pressure_hpa"])
 
-    # Missing precipitation must not become zero rainfall.
     assert pd.isna(missing_row["precipitation_mm"])
     assert pd.isna(missing_row["precipitation_period_hours"])
 
     trace_row = clean.iloc[-1]
     assert trace_row["precipitation_trace"]
     assert trace_row["precipitation_period_hours"] == 6
+
+
+def test_precipitation_classification():
+    """Check zero, positive, trace, and missing precipitation."""
+    assert classify_precipitation(0, False) == "No precipitation"
+    assert classify_precipitation(0.5, False) == "Precipitation"
+    assert classify_precipitation(0, True) == "Precipitation"
+    assert classify_precipitation(float("nan"), False) == "Unknown"
+    assert classify_precipitation(float("nan"), True) == "Precipitation"
 
 
 def test_duplicates_and_utc():
@@ -127,8 +138,6 @@ def test_duplicates_and_utc():
         "2023-01-10T06:53:00Z"
     )
     assert first["weather_time_utc"].minute == 53
-
-    # The more complete duplicate should be retained.
     assert first["temperature_c"] == 7.2
     assert first["precipitation_mm"] == 1.0
     assert clean["airport"].eq("SEA").all()
@@ -201,6 +210,7 @@ def main():
     test_input_unchanged()
     test_wrong_station()
     test_sample_time_range()
+    test_precipitation_classification()
     print("All weather tests passed!")
 
 

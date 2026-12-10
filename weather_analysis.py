@@ -69,6 +69,17 @@ def clean_number(parts, value_index, quality_index, missing, scale):
     return values.where(valid) / scale
 
 
+def classify_precipitation(amount, trace):
+    """Classify precipitation while keeping unavailable amounts unknown."""
+    if pd.notna(trace) and bool(trace):
+        return "Precipitation"
+    if pd.isna(amount):
+        return "Unknown"
+    if amount > 0:
+        return "Precipitation"
+    return "No precipitation"
+
+
 def remove_duplicates(weather):
     """Return one complete observation per station and UTC timestamp.
 
@@ -152,27 +163,22 @@ def clean_weather(raw, airport, station):
     pressure = split_field(raw, "SLP", 2)
     rain = split_field(raw, "AA1", 4)
 
-    # Temperature is stored in tenths of degrees Celsius.
     clean["temperature_c"] = clean_number(
         temperature, 0, 1, 9999, 10
     )
 
-    # WND components 4 and 5 contain speed and speed quality.
     clean["wind_speed_mps"] = clean_number(
         wind, 3, 4, 9999, 10
     )
 
-    # Visibility is already measured in meters.
     clean["visibility_m"] = clean_number(
         visibility, 0, 1, 999999, 1
     )
 
-    # Sea-level pressure is stored in tenths of hPa.
     clean["sea_level_pressure_hpa"] = clean_number(
         pressure, 0, 1, 99999, 10
     )
 
-    # AA1 contains period, amount, condition, and quality.
     period = pd.to_numeric(rain[0], errors="coerce")
     condition = rain[2].astype("string")
     rain_quality = rain[3].astype("string")
@@ -193,7 +199,6 @@ def clean_weather(raw, airport, station):
         valid_period
     )
 
-    # Keep trace information; missing AA1 is never filled with zero.
     clean["precipitation_condition_code"] = condition
     clean["precipitation_trace"] = (
         condition.eq("2").astype("boolean")
@@ -207,6 +212,14 @@ def clean_weather(raw, airport, station):
         clean[column] = clean[column].where(
             clean[column] >= 0
         )
+
+    clean["precipitation_status"] = [
+        classify_precipitation(amount, trace)
+        for amount, trace in zip(
+            clean["precipitation_mm"],
+            clean["precipitation_trace"],
+        )
+    ]
 
     valid_pressure = clean["sea_level_pressure_hpa"] > 0
     clean["sea_level_pressure_hpa"] = (
