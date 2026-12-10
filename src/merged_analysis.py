@@ -50,20 +50,19 @@ def load_merged_data():
 
 
 def precipitation_delay_summary(merged):
-    """Summarize delay rates with and without measured precipitation."""
-    trace = merged["precipitation_trace"].astype("string").str.lower()
-    has_measurement = (
-        merged["precipitation_mm"].notna()
-        | trace.isin(["true", "false"])
-    )
-    precipitation = (
-        merged["precipitation_mm"].fillna(0) > 0
-    ) | trace.eq("true").fillna(False)
-
-    analysis = merged.loc[has_measurement].copy()
-    analysis["precipitation_status"] = precipitation.loc[
-        has_measurement
-    ].map({True: "Precipitation", False: "No precipitation"})
+    """Compare measured dry and wet flights using the weather team's labels."""
+    if "precipitation_status" not in merged:
+        # Older clean CSVs contain only the amount and trace fields.
+        amount = merged["precipitation_mm"]
+        trace = merged["precipitation_trace"].astype("string").str.lower()
+        wet = amount.gt(0) | trace.eq("true").fillna(False)
+        status = wet.map({True: "Precipitation", False: "No precipitation"})
+        merged = merged.assign(precipitation_status=status.where(
+            amount.notna() | wet, "Unknown"
+        ))
+    analysis = merged.loc[merged["precipitation_status"].isin(
+        ["No precipitation", "Precipitation"]
+    )]
 
     return (
         analysis.groupby(
